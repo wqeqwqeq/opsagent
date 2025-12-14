@@ -116,13 +116,10 @@ else:
 
 
 # ----------------------------------------------------------------------------
-# Initialize Workflow
+# Workflow Configuration
 # ----------------------------------------------------------------------------
-WORKFLOW = create_triage_workflow()
-
 # Dynamic workflow (experimental) - controlled by DYNAMIC_PLAN env var
 DYNAMIC_PLAN = os.getenv("DYNAMIC_PLAN", "false").lower() == "true"
-DYNAMIC_WORKFLOW = create_dynamic_workflow() if DYNAMIC_PLAN else None
 
 # ----------------------------------------------------------------------------
 # Thinking Stream Management
@@ -218,25 +215,26 @@ def call_llm(model: str, messages: List[Dict]) -> str:
     """Execute the triage workflow with conversation history.
 
     Uses dynamic workflow if DYNAMIC_PLAN=true, otherwise uses triage workflow.
+    Creates a fresh workflow instance per request for thread-safety.
     """
     try:
-        # Select workflow based on DYNAMIC_PLAN setting
-        if DYNAMIC_PLAN and DYNAMIC_WORKFLOW is not None:
+        # Create fresh workflow for this request (thread-safe for concurrent users)
+        if DYNAMIC_PLAN:
             # Use dynamic workflow with review loop
+            workflow = create_dynamic_workflow()
             message_data = [
                 DynamicMessageData(role=msg["role"], text=msg["content"])
                 for msg in messages
             ]
             input_data = DynamicWorkflowInput(messages=message_data)
-            workflow = DYNAMIC_WORKFLOW
         else:
             # Use standard triage workflow
+            workflow = create_triage_workflow()
             message_data = [
                 MessageData(role=msg["role"], text=msg["content"])
                 for msg in messages
             ]
             input_data = WorkflowInput(messages=message_data)
-            workflow = WORKFLOW
 
         # Run async workflow synchronously
         loop = asyncio.new_event_loop()
