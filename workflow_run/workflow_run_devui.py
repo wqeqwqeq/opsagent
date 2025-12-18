@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from agent_framework.devui import serve
 
 from opsagent.workflows.triage_workflow import create_triage_workflow
+from opsagent.workflows.dynamic_workflow import create_dynamic_workflow
 
 
 def main():
@@ -18,7 +19,7 @@ def main():
     logger.info("Creating Triage Workflow...")
 
     # Create the triage workflow with all specialized agents
-    workflow = create_triage_workflow()
+    workflow = create_dynamic_workflow()
 
     logger.info("Starting DevUI server...")
     logger.info("Available at: http://localhost:8090")
@@ -32,7 +33,7 @@ def main():
     # Launch DevUI with the workflow
     serve(
         entities=[workflow],
-        port=8090,
+        port=8100,
         auto_open=True,
     )
 
