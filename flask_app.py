@@ -554,8 +554,8 @@ def api_list_videos():
                     'size_mb': round(blob.size / (1024 * 1024), 2) if blob.size else 0
                 })
 
-        # Sort by filename (most recent first)
-        videos.sort(key=lambda x: x['filename'], reverse=True)
+        # Sort by last_modified timestamp (most recent first)
+        videos.sort(key=lambda x: x['last_modified'] or '', reverse=True)
 
         return jsonify({'videos': videos}), 200
 

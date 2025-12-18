@@ -11,6 +11,7 @@ let openDropdown = null;  // Track which dropdown is open
 let currentView = 'chat';  // 'chat', 'video-gallery', 'video-player'
 let currentVideoUrl = null;
 let currentVideoTitle = null;
+let allVideos = [];  // Store all videos for dropdown
 
 // Thinking events storage for flyout panel
 let currentThinkingEvents = [];
@@ -329,8 +330,9 @@ function renderVideoLoading() {
 
 function renderVideoGallery(videos) {
     currentView = 'video-gallery';
+    allVideos = videos;  // Store for dropdown
     const canvas = document.getElementById('chat-canvas');
-    canvas.className = 'chat-canvas video-gallery';
+    canvas.className = 'chat-canvas video-player';
 
     // Highlight video recording button in sidebar
     setActiveNavItem('video-recording-btn');
@@ -345,25 +347,29 @@ function renderVideoGallery(videos) {
         return;
     }
 
+    // Use the first video (most recent by last_modified from backend)
+    const latestVideo = videos[0];
+    currentVideoUrl = latestVideo.blob_url;
+    currentVideoTitle = latestVideo.title;
+
+    // Build dropdown options (title without .mp4)
+    const dropdownOptions = videos.map((video, index) => {
+        const cleanTitle = video.title.replace('.mp4', '');
+        const selected = index === 0 ? 'selected' : '';
+        return `<option value="${index}" ${selected}>${escapeHtml(cleanTitle)}</option>`;
+    }).join('');
+
     canvas.innerHTML = `
-        <div class="video-gallery-view">
-            <div class="video-grid">
-                ${videos.map(video => `
-                    <div class="video-card" onclick="selectVideo('${escapeHtml(video.blob_url)}', '${escapeHtml(video.title)}')">
-                        <div class="video-thumbnail">
-                            <video src="${escapeHtml(video.blob_url)}" preload="metadata"></video>
-                            <div class="play-overlay">
-                                <svg class="play-icon" viewBox="0 0 24 24" fill="white">
-                                    <path d="M8 5v14l11-7z"/>
-                                </svg>
-                            </div>
-                        </div>
-                        <div class="video-info">
-                            <h3 class="video-title">${escapeHtml(video.title)}</h3>
-                            <p class="video-meta">${video.size_mb} MB</p>
-                        </div>
-                    </div>
-                `).join('')}
+        <div class="video-player-view">
+            <div class="video-header">
+                <select class="video-dropdown" id="video-selector" onchange="switchVideo(this.value)">
+                    ${dropdownOptions}
+                </select>
+            </div>
+            <div class="video-container">
+                <video id="main-video-player" src="${escapeHtml(latestVideo.blob_url)}" controls autoplay controlsList="nodownload">
+                    Your browser does not support the video tag.
+                </video>
             </div>
             <div class="input-wrapper">
                 <div class="input-box">
@@ -373,7 +379,7 @@ function renderVideoGallery(videos) {
                             <line x1="5" y1="12" x2="19" y2="12"></line>
                         </svg>
                     </button>
-                    <input type="text" class="input-text" placeholder="Ask anything" id="gallery-message-input">
+                    <input type="text" class="input-text" placeholder="Ask about this video…" id="gallery-message-input">
                     <button class="icon-btn" id="gallery-send-btn">
                         <svg class="icon" style="fill:#999; stroke:none;" viewBox="0 0 24 24">
                             <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
@@ -385,6 +391,20 @@ function renderVideoGallery(videos) {
     `;
 
     attachGalleryInputHandlers();
+}
+
+// Switch video via dropdown
+function switchVideo(index) {
+    const video = allVideos[parseInt(index)];
+    if (video) {
+        currentVideoUrl = video.blob_url;
+        currentVideoTitle = video.title;
+        const player = document.getElementById('main-video-player');
+        if (player) {
+            player.src = video.blob_url;
+            player.play();
+        }
+    }
 }
 
 function selectVideo(videoUrl, title) {
@@ -517,6 +537,11 @@ async function handleGalleryMessage() {
 
     if (!message) return;
 
+    // Add video context if a video is selected
+    const messageWithContext = currentVideoTitle
+        ? `${message}\n\nadd ${currentVideoTitle} as context`
+        : message;
+
     input.value = '';
     input.disabled = true;
 
@@ -530,13 +555,13 @@ async function handleGalleryMessage() {
         renderConversationFromWelcome();
 
         // 1. Immediately show user message
-        appendUserMessage(message);
+        appendUserMessage(messageWithContext);
 
         // 2. Show thinking indicator
         showThinkingIndicator();
 
-        // 3. Send message
-        const response = await sendMessage(currentConversationId, message);
+        // 3. Send message with video context
+        const response = await sendMessage(currentConversationId, messageWithContext);
 
         // 4. Get the assistant's response from the API response
         const assistantContent = response.assistant_message.content;
