@@ -21,6 +21,11 @@ from azure.storage.blob import BlobServiceClient
 from agent_framework import ChatMessage, Role
 from agent_framework.observability import setup_observability
 from opsagent.workflows.triage_workflow import create_triage_workflow, WorkflowInput, MessageData
+from opsagent.workflows.dynamic_workflow import (
+    create_dynamic_workflow,
+    WorkflowInput as DynamicWorkflowInput,
+    MessageData as DynamicMessageData,
+)
 from opsagent.ui.app.storage import ChatHistoryManager
 from opsagent.utils.observability import EventStream, get_appinsights_connection_string, set_current_stream
 from opsagent.utils import AKV
@@ -109,6 +114,12 @@ elif CHAT_HISTORY_MODE == "postgres" or CHAT_HISTORY_MODE == "local_psql":
 else:
     HISTORY = ChatHistoryManager(mode="local")
 
+
+# ----------------------------------------------------------------------------
+# Workflow Configuration
+# ----------------------------------------------------------------------------
+# Dynamic workflow (experimental) - controlled by DYNAMIC_PLAN env var
+DYNAMIC_PLAN = os.getenv("DYNAMIC_PLAN", "false").lower() == "true"
 
 # ----------------------------------------------------------------------------
 # Thinking Stream Management
@@ -201,17 +212,29 @@ def convert_messages(messages: List[Dict]) -> List[ChatMessage]:
 
 
 def call_llm(model: str, messages: List[Dict]) -> str:
-    """Execute the triage workflow with conversation history."""
+    """Execute the triage workflow with conversation history.
+
+    Uses dynamic workflow if DYNAMIC_PLAN=true, otherwise uses triage workflow.
+    Creates a fresh workflow instance per request for thread-safety.
+    """
     try:
         # Create fresh workflow for this request (thread-safe for concurrent users)
-        workflow = create_triage_workflow()
-
-        # Convert to MessageData for WorkflowInput (DevUI-compatible)
-        message_data = [
-            MessageData(role=msg["role"], text=msg["content"])
-            for msg in messages
-        ]
-        input_data = WorkflowInput(messages=message_data)
+        if DYNAMIC_PLAN:
+            # Use dynamic workflow with review loop
+            workflow = create_dynamic_workflow()
+            message_data = [
+                DynamicMessageData(role=msg["role"], text=msg["content"])
+                for msg in messages
+            ]
+            input_data = DynamicWorkflowInput(messages=message_data)
+        else:
+            # Use standard triage workflow
+            workflow = create_triage_workflow()
+            message_data = [
+                MessageData(role=msg["role"], text=msg["content"])
+                for msg in messages
+            ]
+            input_data = WorkflowInput(messages=message_data)
 
         # Run async workflow synchronously
         loop = asyncio.new_event_loop()
@@ -546,5 +569,5 @@ def api_list_videos():
 # ----------------------------------------------------------------------------
 if __name__ == '__main__':
     # Development server (use Gunicorn for production)
-    app.run(host='0.0.0.0', port=8000, debug=True)
+    app.run(host='0.0.0.0', port=8001, debug=True)
 
